@@ -10,8 +10,17 @@ full problem statement, scope, stack, data sources, risks and milestones.
 
 ## Status
 
-Kickoff stage — docs only, no code yet. Build order and open questions are
-tracked in Linear (team WAY) and posted in the project's Discord channel.
+Kickoff stage — repo scaffold (uv project, pytest, ruff, CI) is in place; the
+detection pipeline itself is not written yet. Build order and open questions
+are tracked in Linear (team WAY) and posted in the project's Discord channel.
+
+## Development
+
+```
+uv sync
+uv run pytest
+uv run ruff check . && uv run ruff format --check .
+```
 
 ## Stack (planned)
 

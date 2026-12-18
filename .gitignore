@@ -1,0 +1,47 @@
+.agent-engineer/
+__pycache__/
+*.pyc
+
+# Python build output
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.eggs/
+
+# Virtual envs
+.venv/
+venv/
+env/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Local data and audio
+data/
+datasets/
+cache/
+.cache/
+models/
+checkpoints/
+*.wav
+*.flac
+*.mp3
+*.ogg
+*.npz
+*.pt
+*.ckpt
+
+# Editor/OS files
+.idea/
+.vscode/
+.DS_Store

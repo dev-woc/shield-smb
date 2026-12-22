@@ -10,9 +10,12 @@ full problem statement, scope, stack, data sources, risks and milestones.
 
 ## Status
 
-Kickoff stage — repo scaffold (uv project, pytest, ruff, CI) is in place; the
-detection pipeline itself is not written yet. Build order and open questions
-are tracked in Linear (team WAY) and posted in the project's Discord channel.
+Repo scaffold (uv project, pytest, ruff, CI) plus dataset ingestion and
+telephone-band degradation (M2) are in place; the baseline detector itself is
+not written yet. See [docs/data-sources.md](docs/data-sources.md) for corpus
+licences, commands and a verified real-data run. Build order and open
+questions are tracked in Linear (team WAY) and posted in the project's
+Discord channel.
 
 ## Development
 
@@ -21,6 +24,25 @@ uv sync
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
 ```
+
+## Dataset ingestion and telephone-band degradation
+
+```
+# List known corpora and their licences.
+uv run python -m shield_smb.corpora list
+
+# Download (or --sample N without a full download), extract and normalise one.
+uv run python -m shield_smb.corpora fetch <corpus_id> [--sample N] --accept-license
+
+# Degrade extracted audio to 8 kHz telephone band under a given codec.
+uv run python -m shield_smb.telephony_cli --input data/raw/<corpus_id>/extracted \
+    --output data/telephone --codec {none,g711_ulaw,g711_alaw,gsm_fr,all}
+```
+
+See [docs/data-sources.md](docs/data-sources.md) for the full corpus list,
+licences (including an unresolved In-the-Wild commercial-use question and an
+ASVspoof 2021 DF licence conflict that both need a human decision), directory
+layout, and a verified run's actual file counts/sizes.
 
 ## Stack (planned)
 

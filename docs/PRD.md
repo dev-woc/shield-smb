@@ -94,6 +94,10 @@ assumed, before any claim is reported as fact.
   real SMB's calls, that requires explicit written consent and is a decision
   for Jordan (TBD (Jordan): is a consented pilot dataset wanted for v2 /
   preliminary-results purposes?).
+- See [docs/data-sources.md](data-sources.md) for per-corpus licences
+  (including an unresolved In-the-Wild commercial-use question and an
+  ASVspoof 2021 DF licence conflict needing a human decision), the ingestion
+  CLI, the telephone-band degradation pipeline, and a verified real-data run.
 
 ## 7. Risks
 

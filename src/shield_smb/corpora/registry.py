@@ -87,7 +87,9 @@ ASVSPOOF2019_LA = Corpus(
     ),
     notes=(
         "No checksums are published on the DataShare record page; downloaded size "
-        "is still verified against the server's reported Content-Length and the "
+        "is checked against the server's Content-Length (or, on a resumed "
+        "download, Content-Range) when it sends one -- recorded as the manifest's "
+        "'server_size' field, which is null when it sends neither -- and the "
         "computed SHA-256 is recorded as 'unverified'.",
         "Protocol files live inside the archive at "
         "ASVspoof2019_LA_cm_protocols/ASVspoof2019.LA.cm.{train.trn,dev.trl,eval.trl}.txt "

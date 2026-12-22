@@ -49,7 +49,10 @@ this table (also prints each licence's note/caveat and the citation string).
 - **ASVspoof 2019 LA protocol fields 0, 2 and 3 are unconfirmed.** Only field
   1 (utterance id) and field 4 (label) were confirmed. The parser leaves
   `speaker` and `attack` empty for this corpus rather than guessing which raw
-  field means what.
+  field means what. The protocol has no confirmed codec column either, so
+  `codec` is also left empty — `telephony_cli` treats every 2019 LA row as
+  codec-status-unknown (still processed, with a warning) rather than
+  assuming it's clean.
 - **ASVspoof 2021 PA metadata columns 3-9 are unconfirmed**; only speaker
   (col 1), trial (col 2) and key/trim/subset (cols 10-12) were confirmed. The
   parser leaves `attack` and `codec` empty for PA.
@@ -60,7 +63,7 @@ this table (also prints each licence's note/caveat and the citation string).
 <root>/raw/<corpus_id>/_archives/      full downloads (resumable .part files)
 <root>/raw/<corpus_id>/extracted/      original archive tree, safely extracted
 <root>/raw/<corpus_id>/metadata.csv    utt_id, path, label, speaker, split, attack, codec, source_corpus
-<root>/raw/<corpus_id>/manifest.json   source URL, licence, mode, UTC time, per-file sha256/bytes/sample_rate/duration
+<root>/raw/<corpus_id>/manifest.json   source URL, licence, mode, UTC time, per-file sha256/bytes/sample_rate/duration, per-archive server_size
 <root>/telephone/<codec>/<corpus_id>/  degraded 8 kHz PCM_16 WAVs + manifest.json
 ```
 
@@ -102,15 +105,60 @@ exists, uses its listed paths as the authoritative file list (rather than
 walking the whole extracted tree) and applies the precoded-trial filter
 below.
 
+### Download integrity: size checks, resume and `.part`
+
+`download_full` streams into a `<filename>.part` file and only renames it
+into place once it has passed every check below. A short/incomplete
+transfer keeps `.part` so it can be resumed; a size or checksum mismatch
+that indicates the wrong or a corrupt file (too many bytes, or a checksum
+that doesn't match) discards it instead:
+
+- The number of bytes actually received for the current HTTP request is
+  checked against that response's `Content-Length` — on a 206 this is the
+  partial chunk's length, not the whole file — because
+  `http.client.HTTPResponse.read()` can hit a closed connection and return
+  early without raising. A short read raises `IncompleteDownloadError` (a
+  `ValueError` subclass) and keeps `.part` so a later call can resume it;
+  `http.client.IncompleteRead` is converted to the same error.
+- On a 206, the start offset in `Content-Range` must equal the resume
+  position, checked before anything is written; a mismatch raises and
+  leaves `.part` untouched. The response's declared total (from
+  `Content-Range`, or from `Content-Length` on a 200) is recorded as
+  `server_size` in the manifest (`null` if the server sent neither), and
+  the final `.part` size is checked against it once the read completes.
+- A 416 (Range Not Satisfiable) answering a resume request is handled
+  explicitly: if the server's reported total equals what `.part` already
+  has, the file is verified and finalised without re-reading it; if the
+  total is smaller, `.part` is stale and is discarded so the download
+  restarts once.
+- Against the registry's `expected_size`, a final size that's too small
+  also keeps `.part` (the transfer may simply have been cut short), while
+  one that's too large, or a checksum mismatch, discards it.
+
 ### Precoded trials (ASVspoof 2021 LA/DF)
 
 ASVspoof 2021 LA and DF eval sets already contain codec-processed trials
 (metadata.csv's `codec` column: `none` for LA, `nocodec` for DF, means
 clean). By default `telephony_cli` only degrades clean rows, to avoid
 double-coding an already-coded trial; pass `--allow-precoded` to include the
-rest anyway. Rows with unknown codec status (no codec column recorded for
-that corpus, e.g. 2019/PA/In-the-Wild, or a missing metadata match) are still
-processed, with a warning printed to stderr.
+rest anyway. Rows with unknown codec status — no metadata entry for a path
+(including when there's no metadata.csv at all), a blank codec value, or a
+corpus with no known clean codec value to compare against — are still
+processed, with a "codec status unknown" warning printed to stderr once per
+file (the filter runs once before the per-codec loop, so `--codec all`
+doesn't repeat it four times).
+
+Each codec's `manifest.json` additionally records `skipped_undecodable` (a
+list of `{source_path, source_sha256, error}` for files that failed to
+decode or that `degrade` rejected as empty/non-finite — these don't stop the
+batch), plus `skipped_undecodable_count`, `skipped_precoded_count` and
+`unknown_codec_status_count`; the same counts are echoed in the final
+per-codec summary line. `telephony_cli` exits 1 if no audio files were found
+at all, or if a requested codec ended up processing zero files while having
+undecodable ones; it exits 0 otherwise — a manifest is always written, even
+on exit 1. A write failure (`sf.write`) or an unsupported codec
+(`RuntimeError` from `shield_smb.telephony.degrade`) is not caught and still
+aborts the run.
 
 ## Telephone-band degradation
 
@@ -135,45 +183,50 @@ the codecs libsndfile can round-trip in-process.
 Command, date and environment:
 
 ```
-uv run python -m shield_smb.corpora fetch asvspoof2021_la --sample 20 --accept-license
-uv run python -m shield_smb.corpora fetch in_the_wild --sample 20 --accept-license
-uv run python -m shield_smb.telephony_cli --input data/raw/asvspoof2021_la/extracted \
-    --output data/telephone --codec all --allow-precoded
-uv run python -m shield_smb.telephony_cli --input data/raw/in_the_wild/extracted \
-    --output data/telephone --codec all
+uv run python -m shield_smb.corpora fetch asvspoof2021_la --sample 20 --root data/way243-rework1 --accept-license
+uv run python -m shield_smb.corpora fetch in_the_wild --sample 20 --root data/way243-rework1 --accept-license
+uv run python -m shield_smb.telephony_cli --input data/way243-rework1/raw/asvspoof2021_la/extracted \
+    --output data/way243-rework1/telephone --codec all --allow-precoded
+uv run python -m shield_smb.telephony_cli --input data/way243-rework1/raw/in_the_wild/extracted \
+    --output data/way243-rework1/telephone --codec all
 ```
 
-Run 2026-12-22, from this worktree, against the real internet (no mocking;
-outbound network access was available in this environment). libsndfile
-1.2.2, Python 3.12.16, numpy 2.5.5, scipy 1.18.1, soundfile 0.14.0.
+Run 2026-12-22, from this worktree (WAY-243 rework 1, PR #2), against the
+real internet (no mocking; outbound network access was available in this
+environment), into a fresh `data/way243-rework1` root that did not exist
+beforehand. libsndfile 1.2.2, Python 3.12.16, numpy 2.5.5, scipy 1.18.1,
+soundfile 0.14.0. Every number below is read directly from the generated
+`manifest.json`/`metadata.csv` files and the files on disk, not carried over
+from the previous run or from this plan.
 
 ### asvspoof2021_la — **sampled**
 
-- Keys archive `LA-keys-full.tar.gz` downloaded in full (small; no published
-  size/checksum): 21,235,082 bytes, SHA-256
+- Keys archive `LA-keys-full.tar.gz` downloaded in full (no published
+  size/checksum, so `expected_size`/`checksum` are both `None`): 21,235,082
+  bytes, `server_size` 21,235,082 (the server did send a Content-Length, so
+  the download was still checked against it), SHA-256
   `e6eb0889404dc27d568a5a65fd7aeb9cf0538784664f0c3f2996eb9b1ea242b4`
   (recorded as `unverified` since no reference checksum exists to check it
   against).
 - Audio archive `ASVspoof2021_LA_eval.tar.gz` (7,763,666,128 bytes, not
   downloaded in full): sample mode streamed it forward-only and stopped once
   20 decodable FLAC members were collected.
-- **Discovered FLAC decode issue:** of the 36 FLAC members scanned to reach
-  20 good ones, 16 (44%) failed to decode under this environment's
-  libsndfile 1.2.2 embedded FLAC decoder (`"flac decoder lost sync"` /
-  `"unknown error in flac decoder"`/`"Internal psf_fseek() failed"`), despite
-  passing header inspection (`soundfile.info` succeeds; only the full decode
-  fails) and being byte-identical across two independent re-fetches from
-  Zenodo — i.e. this is not a transfer/extraction bug in this repo, it is a
-  real compatibility gap between this libsndfile version and some of the
-  FLAC files in this archive. `shield_smb.corpora.download.is_decodable_audio`
-  now verifies a full decode during sampling (not just header parsing) and
-  keeps scanning past bad members rather than counting them toward N; the
-  skipped member names are recorded in `manifest.json["notes"]`.
+- **FLAC decode issue reproduced again:** of the 36 FLAC members scanned to
+  reach 20 good ones, 16 (44%) failed to decode under this environment's
+  libsndfile 1.2.2 embedded FLAC decoder, despite passing header inspection
+  (`soundfile.info` succeeds; only the full decode fails) — the same 16
+  member names as the previous verified run. This is an observation from
+  that earlier run, not re-checked here: it reported these files as
+  byte-identical across two independent re-fetches from Zenodo, which this
+  run did not repeat. `shield_smb.corpora.download.is_decodable_audio` still
+  verifies a full decode during sampling (not just header parsing) and keeps
+  scanning past bad members rather than counting them toward N; the skipped
+  member names are recorded in `manifest.json["notes"]`.
 - Result: **20/20 decodable** FLAC files, 760,363 bytes total, all 16,000 Hz
-  mono, durations 1.07-4.09 s, `metadata.csv` with 20 rows (0 missing-label),
-  codecs observed in the trial_metadata.txt sample: `none`, `alaw`, `pstn`,
-  `g722`, `ulaw`, `gsm`, `opus` (matches RESEARCH's confirmed codec list for
-  the LA CM protocol).
+  mono, durations 1.07-4.09 s, `metadata.csv` with 20 rows (0 missing-label).
+  Label counts: 16 `spoof`, 4 `bonafide`. Codec counts in the sample: `pstn`
+  6, `g722` 4, `opus` 3, `none` 3, `alaw` 2, `ulaw` 1, `gsm` 1 (matches
+  RESEARCH's confirmed codec list for the LA CM protocol).
 - Metadata note: the keys archive contains **two** files ending in
   `trial_metadata.txt` — `keys/LA/ASV/trial_metadata.txt` (speaker-
   verification trials, keys `target`/`nontarget`/`spoof`) and
@@ -182,7 +235,7 @@ outbound network access was available in this environment). libsndfile
   including the real example row). The parser locates the **CM** file
   specifically (suffix `/CM/trial_metadata.txt`), not just any
   `trial_metadata.txt`, to avoid silently parsing the wrong file.
-- Observed tree (`data/raw/asvspoof2021_la/`):
+- Observed tree (`data/way243-rework1/raw/asvspoof2021_la/`):
   ```
   _archives/LA-keys-full.tar.gz
   extracted/ASVspoof2021_LA_eval/flac/LA_E_*.flac   (20 files)
@@ -195,17 +248,24 @@ outbound network access was available in this environment). libsndfile
 
 - Zip archive `release_in_the_wild.zip` (8,161,489,023 bytes, not downloaded
   in full): sample mode fetched only the central directory, `meta.csv`, and
-  5 audio members via HTTP Range requests. **4,562,746 bytes transferred**
-  (0.056% of the full archive), confirming sample mode does not fetch the
+  20 audio members via HTTP Range requests. **8,484,374 bytes transferred**
+  (0.10% of the full archive), confirming sample mode does not fetch the
   whole zip.
-- Result: 5/5 decodable WAV files, 16,000 Hz mono, durations 0.88-6.10 s,
-  `metadata.csv` with 5 rows (0 missing-label), all labelled `bonafide`
-  (speakers: Donald Trump x2, Dwight Eisenhower, Christopher Hitchens, Alec
-  Guinness — this dataset splices real public-figure audio; see its licence
-  note on consent/commercial-use above).
-- Observed tree (`data/raw/in_the_wild/`):
+- Result: 20/20 decodable WAV files, 5,395,836 bytes total, all 16,000 Hz
+  mono, durations 0.88-9.65 s, `metadata.csv` with 20 rows (0 missing-label).
+  Label counts: 15 `bonafide`, 5 `spoof`. `codec` is empty for all 20 rows
+  (In-the-Wild's metadata has no codec column; `telephony_cli` treats every
+  row as codec-status-unknown).
+- Speakers in this sample: Donald Trump x3, Bill Clinton x2, Barack Obama
+  x2, Alec Guinness x2, Dwight Eisenhower, Richard Nixon, Christopher
+  Hitchens, Ayn Rand, Martin Luther King, Mitch Hedberg, Alan Watts, Malcolm
+  X, Alexandria Ocasio-Cortez, Mr. Rogers, Nelson Mandela — this dataset
+  splices real public-figure audio; see its licence note on consent/
+  commercial-use above.
+- Observed tree (`data/way243-rework1/raw/in_the_wild/`):
   ```
-  extracted/release_in_the_wild/{4054,2210,6418,30272,15101}.wav
+  extracted/release_in_the_wild/{2210,3103,4054,4539,6418,6602,7727,9221,
+      11670,15101,15945,16153,16734,18601,22782,23183,24363,26738,30272,30280}.wav
   extracted/release_in_the_wild/meta.csv
   metadata.csv
   manifest.json
@@ -214,14 +274,19 @@ outbound network access was available in this environment). libsndfile
 ### Telephone-band degradation of the above
 
 `telephony_cli --codec all` on both corpora produced, for each of
-`none`/`g711_ulaw`/`g711_alaw`/`gsm_fr`: 20 files for `asvspoof2021_la`
-(all with `--allow-precoded`, since the 20 sampled rows include `pstn`,
-`g722`, `alaw`, `opus`, `ulaw` and `gsm` precoded trials alongside clean
-`none` ones — logged per-file in stderr) and 5 files for `in_the_wild` (no
-precoded-trial filter applies; `in_the_wild`'s metadata has no codec
-column). Total: 100 WAV files + 8 `manifest.json` files under
-`data/telephone/<codec>/<corpus_id>/`. Every output file is 8000 Hz, mono,
-PCM_16.
+`none`/`g711_ulaw`/`g711_alaw`/`gsm_fr`: 20 files for `asvspoof2021_la` (run
+with `--allow-precoded`, since the 20 sampled rows include `pstn`, `g722`,
+`alaw`, `opus`, `ulaw` and `gsm` precoded trials alongside clean `none`
+ones — each logged once to stderr, not once per codec) and 20 files for
+`in_the_wild` (no precoded-trial filter applies, but every row triggers the
+"codec status unknown" warning since In-the-Wild has no codec column).
+Every one of the 8 manifests reports `skipped_undecodable_count: 0` and
+`skipped_precoded_count: 0`; `unknown_codec_status_count` is 0 for the four
+`asvspoof2021_la` manifests and 20 for the four `in_the_wild` manifests.
+Total: **160 WAV files** (sum of `processed` across all 8 manifests) + 8
+`manifest.json` files under `data/way243-rework1/telephone/<codec>/<corpus_id>/`.
+Every output file is 8000 Hz, mono, PCM_16 (checked on every file, not just
+a sample).
 
 ### What was sampled vs. what is only supported
 
@@ -251,6 +316,9 @@ against the real keys archives).
   under this environment's libsndfile 1.2.2; `fetch --sample` now verifies
   decodability (not just header-readability) before counting a file toward
   N, but a **full** (non-sample) fetch of these corpora would still contain
-  some genuinely undecodable files under this libsndfile version — a caller
-  doing a full fetch should expect to filter with the same
-  `is_decodable_audio` check downstream.
+  some genuinely undecodable files under this libsndfile version. Unlike
+  `fetch --sample`, a full fetch doesn't filter these out at extraction
+  time — but `telephony_cli` now skips and records any file it can't decode
+  itself (`skipped_undecodable` in each codec's `manifest.json`, with the
+  path, source SHA-256 and error message), printing the path and reason to
+  stderr and continuing with the rest of the batch rather than aborting.

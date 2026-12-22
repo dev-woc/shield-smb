@@ -6,7 +6,23 @@ Two modes:
   Range), verify size and checksum, then rename into place. If the server
   ignores our Range header (replies 200 instead of 206) the partial file is
   discarded and the download restarts from zero rather than silently
-  corrupting the file by appending to the wrong offset.
+  corrupting the file by appending to the wrong offset. The number of bytes
+  actually received is checked against the current response's
+  Content-Length -- and, on a 206, the resulting ``.part`` size is checked
+  against the total from ``Content-Range`` -- because
+  ``http.client.HTTPResponse.read(amt)`` can hit a closed connection and
+  return early without raising; ``http.client.IncompleteRead`` is also
+  converted to the same error. Either way the short read raises
+  :class:`IncompleteDownloadError` and leaves ``.part`` in place (never
+  renamed) so a later call can resume it. A 206 whose ``Content-Range``
+  start doesn't match our resume position raises before anything is
+  written. A 416 (Range Not Satisfiable) reply to a resume request is also
+  handled: if the server's reported total equals what we already have, the
+  existing ``.part`` is verified and finalised without another read; if it's
+  smaller, ``.part`` is stale and is discarded so the download restarts
+  once. Against the registry's ``expected_size``, a final size that's too
+  small also keeps ``.part`` (it may just be resumable), while one that's
+  too large, or a checksum mismatch, discards it.
 - **Sample**: extract only the first N audio members without ever downloading
   the whole archive. ``.tar.gz`` is read as a forward-only gzip stream
   (``tarfile`` mode ``r|gz``) and we stop as soon as N audio members have been
@@ -21,9 +37,12 @@ hardlinks and device entries before writing anything to disk.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
+import re
 import stat
 import tarfile
+import urllib.error
 import urllib.request
 import zipfile
 from dataclasses import dataclass
@@ -36,6 +55,9 @@ from shield_smb.corpora.registry import Checksum
 DEFAULT_TIMEOUT = 60
 CHUNK_SIZE = 1 << 20
 
+_CONTENT_RANGE_RE = re.compile(r"bytes (\d+)-(\d+)/(\d+|\*)")
+_UNSATISFIED_CONTENT_RANGE_RE = re.compile(r"bytes \*/(\d+|\*)")
+
 
 class RangeNotSupportedError(RuntimeError):
     """The server did not honor an HTTP Range request."""
@@ -43,6 +65,10 @@ class RangeNotSupportedError(RuntimeError):
 
 class ChecksumMismatchError(ValueError):
     pass
+
+
+class IncompleteDownloadError(ValueError):
+    """Fewer bytes were received than the server (or the registry) declared."""
 
 
 class UnsafeArchiveMemberError(ValueError):
@@ -120,56 +146,89 @@ class DownloadResult:
     checksum_expected: str | None
     verified: bool | str  # True, False is never returned (we raise instead); "unverified" otherwise
     path: Path
+    # Server-declared total (Content-Length/-Range); None if it sent neither.
+    server_size: int | None
 
 
-def download_full(
-    url: str,
-    filename: str,
-    archives_dir: Path,
+def _parse_content_range(header: str) -> tuple[int, int, int | None]:
+    match = _CONTENT_RANGE_RE.match(header)
+    if not match:
+        raise ValueError(f"unparseable Content-Range header: {header!r}")
+    start, end, total = match.groups()
+    return int(start), int(end), None if total == "*" else int(total)
+
+
+def _unsatisfied_range_total(header: str) -> int | None:
+    """Parse ``bytes */N`` from a 416 response's Content-Range, if present."""
+    match = _UNSATISFIED_CONTENT_RANGE_RE.match(header)
+    if not match:
+        return None
+    total = match.group(1)
+    return None if total == "*" else int(total)
+
+
+def _read_body(response, out, hasher, *, filename: str, content_length: int | None) -> int:
+    """Read the whole response body, writing and hashing as it arrives.
+
+    Raises :class:`IncompleteDownloadError` if fewer bytes were received than
+    ``content_length`` declares -- including when the short read surfaces as
+    ``http.client.IncompleteRead`` rather than just an early empty chunk.
+    """
+    received = 0
+    try:
+        while True:
+            chunk = response.read(CHUNK_SIZE)
+            if not chunk:
+                break
+            out.write(chunk)
+            hasher.update(chunk)
+            received += len(chunk)
+    except http.client.IncompleteRead as exc:
+        if exc.partial:
+            out.write(exc.partial)
+            hasher.update(exc.partial)
+            received += len(exc.partial)
+        raise IncompleteDownloadError(
+            f"{filename}: connection closed early, received {received} bytes"
+        ) from exc
+    if content_length is not None and received != content_length:
+        raise IncompleteDownloadError(
+            f"{filename}: received {received} bytes, expected {content_length} for this request"
+        )
+    return received
+
+
+def _finalize_download(
     *,
-    expected_size: int | None = None,
-    checksum: Checksum | None = None,
-    timeout: int = DEFAULT_TIMEOUT,
+    filename: str,
+    url: str,
+    part_path: Path,
+    final_path: Path,
+    hasher,
+    algo: str,
+    checksum: Checksum | None,
+    expected_size: int | None,
+    server_size: int | None,
 ) -> DownloadResult:
-    archives_dir.mkdir(parents=True, exist_ok=True)
-    final_path = archives_dir / filename
-    part_path = archives_dir / f"{filename}.part"
-
-    algo = checksum.algorithm if checksum is not None else "sha256"
-
-    resume_pos = part_path.stat().st_size if part_path.exists() else 0
-    hasher = hashlib.new(algo)
-    if resume_pos > 0:
-        with part_path.open("rb") as existing:
-            for chunk in iter(lambda: existing.read(CHUNK_SIZE), b""):
-                hasher.update(chunk)
-
-    headers = {"Range": f"bytes={resume_pos}-"} if resume_pos > 0 else {}
-    request = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        status = getattr(response, "status", 200)
-        if resume_pos > 0 and status == 200:
-            # Server ignored our Range header: restart cleanly from scratch.
-            resume_pos = 0
-            hasher = hashlib.new(algo)
-            mode = "wb"
-        elif status == 206:
-            mode = "ab" if resume_pos > 0 else "wb"
-        elif status == 200:
-            mode = "wb"
-        else:
-            raise RuntimeError(f"unexpected HTTP status {status} downloading {url}")
-
-        with part_path.open(mode) as out:
-            while True:
-                chunk = response.read(CHUNK_SIZE)
-                if not chunk:
-                    break
-                out.write(chunk)
-                hasher.update(chunk)
-
     total_bytes = part_path.stat().st_size
+
+    if server_size is not None and total_bytes != server_size:
+        if total_bytes < server_size:
+            raise IncompleteDownloadError(
+                f"{filename}: expected {server_size} bytes (server-reported), got {total_bytes}"
+            )
+        part_path.unlink(missing_ok=True)
+        raise IncompleteDownloadError(
+            f"{filename}: expected {server_size} bytes (server-reported), got {total_bytes} "
+            "(too many; download discarded)"
+        )
+
     if expected_size is not None and total_bytes != expected_size:
+        if total_bytes < expected_size:
+            raise ValueError(
+                f"{filename}: expected {expected_size} bytes, got {total_bytes} "
+                "(keeping .part to resume)"
+            )
         part_path.unlink(missing_ok=True)
         raise ValueError(
             f"{filename}: expected {expected_size} bytes, got {total_bytes} (download discarded)"
@@ -196,7 +255,106 @@ def download_full(
         checksum_expected=checksum.value if checksum is not None else None,
         verified=verified,
         path=final_path,
+        server_size=server_size,
     )
+
+
+def download_full(
+    url: str,
+    filename: str,
+    archives_dir: Path,
+    *,
+    expected_size: int | None = None,
+    checksum: Checksum | None = None,
+    timeout: int = DEFAULT_TIMEOUT,
+) -> DownloadResult:
+    archives_dir.mkdir(parents=True, exist_ok=True)
+    final_path = archives_dir / filename
+    part_path = archives_dir / f"{filename}.part"
+
+    algo = checksum.algorithm if checksum is not None else "sha256"
+
+    for attempt in range(2):
+        resume_pos = part_path.stat().st_size if part_path.exists() else 0
+        hasher = hashlib.new(algo)
+        if resume_pos > 0:
+            with part_path.open("rb") as existing:
+                for chunk in iter(lambda: existing.read(CHUNK_SIZE), b""):
+                    hasher.update(chunk)
+
+        headers = {"Range": f"bytes={resume_pos}-"} if resume_pos > 0 else {}
+        request = urllib.request.Request(url, headers=headers)
+        try:
+            response = urllib.request.urlopen(request, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 416 or resume_pos == 0:
+                raise
+            total = _unsatisfied_range_total(exc.headers.get("Content-Range") or "")
+            if total is not None and total == resume_pos:
+                # .part already has everything the server has; skip the read
+                # and go straight to size/checksum verification.
+                return _finalize_download(
+                    filename=filename,
+                    url=url,
+                    part_path=part_path,
+                    final_path=final_path,
+                    hasher=hasher,
+                    algo=algo,
+                    checksum=checksum,
+                    expected_size=expected_size,
+                    server_size=total,
+                )
+            if total is not None and total < resume_pos and attempt == 0:
+                # .part is stale (bigger than what the server now has);
+                # discard it and restart once.
+                part_path.unlink(missing_ok=True)
+                continue
+            raise
+
+        with response:
+            status = getattr(response, "status", 200)
+            content_length_header = response.headers.get("Content-Length")
+            this_length = int(content_length_header) if content_length_header is not None else None
+
+            if resume_pos > 0 and status == 200:
+                # Server ignored our Range header: restart cleanly from scratch.
+                resume_pos = 0
+                hasher = hashlib.new(algo)
+                mode = "wb"
+                server_size = this_length
+            elif status == 206:
+                content_range = response.headers.get("Content-Range")
+                if content_range is None:
+                    raise ValueError(f"{filename}: 206 response missing Content-Range header")
+                start, _end, total = _parse_content_range(content_range)
+                if start != resume_pos:
+                    raise IncompleteDownloadError(
+                        f"{filename}: server resumed at byte {start}, expected {resume_pos}"
+                    )
+                mode = "ab" if resume_pos > 0 else "wb"
+                server_size = total
+            elif status == 200:
+                mode = "wb"
+                server_size = this_length
+            else:
+                raise RuntimeError(f"unexpected HTTP status {status} downloading {url}")
+
+            with part_path.open(mode) as out:
+                _read_body(response, out, hasher, filename=filename, content_length=this_length)
+
+        return _finalize_download(
+            filename=filename,
+            url=url,
+            part_path=part_path,
+            final_path=final_path,
+            hasher=hasher,
+            algo=algo,
+            checksum=checksum,
+            expected_size=expected_size,
+            server_size=server_size,
+        )
+
+    raise AssertionError("unreachable")  # every branch above returns or raises
 
 
 # ---------------------------------------------------------------------------

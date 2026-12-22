@@ -73,17 +73,28 @@ def _load_metadata(input_dir: Path) -> dict[str, tuple[str, str]]:
 def _filter_decision(
     relpath: str, metadata: dict[str, tuple[str, str]], allow_precoded: bool
 ) -> tuple[bool, str | None]:
+    """Decide whether to process ``relpath``, and an optional warning/info message.
+
+    A "codec status unknown" warning is returned (file is still processed)
+    whenever the codec can't actually be determined: no metadata entry for
+    this path (including when there is no metadata.csv at all, so every
+    entry is missing), a blank codec value, or a corpus with no known clean
+    codec value to compare against.
+    """
     entry = metadata.get(relpath)
     if entry is None:
-        return True, None
+        return True, f"codec status unknown for {relpath} (no metadata entry)"
     codec, source_corpus = entry
     clean_value = CLEAN_CODEC_VALUES.get(source_corpus)
     if clean_value is None:
-        return True, None
+        return (
+            True,
+            f"codec status unknown for {source_corpus} trial {relpath} (no known clean value)",
+        )
     if codec == clean_value:
         return True, None
     if codec == "":
-        return True, f"codec status unknown for {source_corpus} trial {relpath}"
+        return True, f"codec status unknown for {source_corpus} trial {relpath} (blank codec)"
     if allow_precoded:
         return True, f"including precoded trial {relpath} (codec={codec}) due to --allow-precoded"
     return (
@@ -101,21 +112,60 @@ def run(input_dir: Path, output_dir: Path, codecs: list[str], allow_precoded: bo
 
     corpus_id = input_dir.resolve().parent.name
 
+    # The filter decision doesn't depend on the codec, so run it once: with
+    # --codec all this means each message is printed once, not four times.
+    decisions: dict[str, tuple[bool, str | None]] = {}
+    for audio_path in audio_files:
+        relpath = str(audio_path.relative_to(input_dir))
+        decision = _filter_decision(relpath, metadata, allow_precoded)
+        decisions[relpath] = decision
+        if decision[1]:
+            print(decision[1], file=sys.stderr)
+
+    skipped_precoded_count = sum(1 for process, _ in decisions.values() if not process)
+    unknown_codec_status_count = sum(
+        1 for _, message in decisions.values() if message and "codec status unknown" in message
+    )
+
+    any_codec_empty_with_failures = False
+
     for codec in codecs:
         codec_dir = output_dir / codec / corpus_id
         manifest_entries = []
+        skipped_undecodable = []
         processed = 0
         for audio_path in audio_files:
             relpath = str(audio_path.relative_to(input_dir))
-            process, message = _filter_decision(relpath, metadata, allow_precoded)
-            if message:
-                print(f"[{codec}] {message}", file=sys.stderr)
+            process, _ = decisions[relpath]
             if not process:
                 continue
 
             source_bytes = audio_path.read_bytes()
-            data, sr = sf.read(audio_path, dtype="float64")
-            degraded, out_sr = degrade(data, sr, codec)
+            try:
+                data, sr = sf.read(audio_path, dtype="float64")
+            except sf.SoundFileError as exc:
+                print(f"[{codec}] skipping undecodable file {relpath}: {exc}", file=sys.stderr)
+                skipped_undecodable.append(
+                    {
+                        "source_path": relpath,
+                        "source_sha256": _sha256_bytes(source_bytes),
+                        "error": str(exc),
+                    }
+                )
+                continue
+
+            try:
+                degraded, out_sr = degrade(data, sr, codec)
+            except ValueError as exc:
+                print(f"[{codec}] skipping undecodable file {relpath}: {exc}", file=sys.stderr)
+                skipped_undecodable.append(
+                    {
+                        "source_path": relpath,
+                        "source_sha256": _sha256_bytes(source_bytes),
+                        "error": str(exc),
+                    }
+                )
+                continue
 
             out_path = codec_dir / Path(relpath).with_suffix(".wav")
             out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -144,14 +194,26 @@ def run(input_dir: Path, output_dir: Path, codecs: list[str], allow_precoded: bo
                     "input_dir": str(input_dir),
                     "processed": processed,
                     "files": manifest_entries,
+                    "skipped_undecodable": skipped_undecodable,
+                    "skipped_undecodable_count": len(skipped_undecodable),
+                    "skipped_precoded_count": skipped_precoded_count,
+                    "unknown_codec_status_count": unknown_codec_status_count,
                 },
                 indent=2,
             ),
             encoding="utf-8",
         )
-        print(f"[{codec}] wrote {processed} files to {codec_dir}")
+        print(
+            f"[{codec}] wrote {processed} files to {codec_dir} "
+            f"(skipped {len(skipped_undecodable)} undecodable, "
+            f"{skipped_precoded_count} precoded, "
+            f"{unknown_codec_status_count} unknown-codec-status)"
+        )
 
-    return 0
+        if processed == 0 and skipped_undecodable:
+            any_codec_empty_with_failures = True
+
+    return 1 if any_codec_empty_with_failures else 0
 
 
 def build_parser() -> argparse.ArgumentParser:

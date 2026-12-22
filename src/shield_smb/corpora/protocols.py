@@ -81,6 +81,8 @@ def parse_asvspoof2019_la(text: str, *, split: str) -> list[MetadataRow]:
     fields per line, field index 1 is the utterance id and index 4 is the
     label. The meaning of fields 0, 2 and 3 was not confirmed in RESEARCH, so
     they are not mapped to speaker/attack -- those columns are left empty.
+    The protocol has no confirmed codec column either, so ``codec`` is left
+    empty rather than guessed as clean.
     """
     rows = []
     for line in text.splitlines():
@@ -98,7 +100,7 @@ def parse_asvspoof2019_la(text: str, *, split: str) -> list[MetadataRow]:
                 speaker="",
                 split=split,
                 attack="",
-                codec="none",
+                codec="",
                 source_corpus="asvspoof2019_la",
             )
         )

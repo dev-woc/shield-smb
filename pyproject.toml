@@ -2,7 +2,11 @@
 name = "shield-smb"
 version = "0.0.1"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.13",
+    "soundfile>=0.12",
+]
 
 [build-system]
 requires = ["hatchling"]

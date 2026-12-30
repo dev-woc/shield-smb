@@ -3,22 +3,22 @@
   "conditions": {
     "raw": {
       "confusion_matrix": {
-        "fn": 5,
+        "fn": 6,
         "fp": 1,
         "tn": 11,
-        "tp": 23
+        "tp": 22
       },
-      "f1": 0.8846153846153846,
+      "f1": 0.8627450980392157,
       "per_tactic_recall": {
-        "authority": 0.7916666666666666,
-        "payment_redirection": 0.7916666666666666,
+        "authority": 0.75,
+        "payment_redirection": 0.75,
         "secrecy": 1.0,
         "urgency": 0.9166666666666666
       },
-      "precision": 0.9583333333333334,
-      "recall": 0.8214285714285714,
+      "precision": 0.9565217391304348,
+      "recall": 0.7857142857142857,
       "roc_auc": 0.9821428571428571,
-      "threshold": 0.30000000000000004
+      "threshold": 0.35
     },
     "whisper": {
       "confusion_matrix": {
@@ -47,7 +47,8 @@
     "tp": 22
   },
   "f1": 0.88,
-  "git_commit": "02ce9e2e380e906e8cc783dcc53c94e989a9f73d",
+  "git_commit": "8fd10f6d6695f7bd83f7a5971566e6e23b6edb8f",
+  "git_dirty": false,
   "n_eval": 40,
   "n_train": 88,
   "package_versions": {
@@ -68,7 +69,7 @@
   "recall": 0.7857142857142857,
   "roc_auc": 0.9821428571428571,
   "split_hash": "870f9d62d4c9092ef77b463d1075cf59d61561a42ef78916fef6c65db1593ba4",
-  "timestamp_utc": "2026-12-30T19:50:05.606598+00:00",
+  "timestamp_utc": "2026-12-30T21:11:25.448079+00:00",
   "transcription_source": "faster-whisper",
   "whisper_model": "small.en"
 }

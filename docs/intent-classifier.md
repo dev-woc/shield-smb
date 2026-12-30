@@ -80,12 +80,26 @@ n_train=88, n_eval=40):
 | Condition | Precision | Recall | F1 | ROC-AUC |
 |---|---|---|---|---|
 | Whisper transcript (headline) | 1.000 | 0.786 | 0.880 | 0.982 |
-| Raw script text (upper bound) | 0.958 | 0.821 | 0.885 | 0.982 |
+| Raw script text (upper bound) | 0.957 | 0.786 | 0.863 | 0.982 |
 
 Whisper-condition confusion matrix: TN=12, FP=0, FN=6, TP=22.
 
 Per-tactic recall on scam eval scripts (whisper condition): urgency 0.917,
 secrecy 1.000, payment_redirection 0.750, authority 0.750.
+
+**The lexicon was rebuilt from train-split scripts only** (see "Why synthetic
+audio" note above and `tests/test_intent_lexicon.py`): `"sheriff"` and
+`"police department"` were dropped because they only ever appear in the
+eval-only `law_enforcement_impersonation` scenario, and several other
+phrases (`"wire transfer"`, `"wire the"`, `"prepaid card"`, `"dont tell"`,
+`"keep this confidential"`, `"before the end of the day"`) were dropped for
+having zero matches anywhere in the train split. Matching also switched from
+substring (`str.count`/`in`) to word-boundary regexes. The previous numbers
+on this doc's earlier revision were higher partly because those two
+eval-only terms let the raw-script-text condition catch
+`law_enforcement_impersonation` eval rows for free; the whisper (headline)
+condition is unaffected because Whisper's transcriptions of the affected
+clips didn't depend on those terms either way.
 
 ### No-codec comparison
 

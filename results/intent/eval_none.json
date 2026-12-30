@@ -1,0 +1,75 @@
+{
+  "codec": "none",
+  "conditions": {
+    "raw": {
+      "confusion_matrix": {
+        "fn": 6,
+        "fp": 1,
+        "tn": 11,
+        "tp": 22
+      },
+      "f1": 0.8627450980392157,
+      "per_tactic_recall": {
+        "authority": 0.75,
+        "payment_redirection": 0.75,
+        "secrecy": 1.0,
+        "urgency": 0.9166666666666666
+      },
+      "precision": 0.9565217391304348,
+      "recall": 0.7857142857142857,
+      "roc_auc": 0.9821428571428571,
+      "threshold": 0.35
+    },
+    "whisper": {
+      "confusion_matrix": {
+        "fn": 6,
+        "fp": 0,
+        "tn": 12,
+        "tp": 22
+      },
+      "f1": 0.88,
+      "per_tactic_recall": {
+        "authority": 0.75,
+        "payment_redirection": 0.75,
+        "secrecy": 1.0,
+        "urgency": 0.9166666666666666
+      },
+      "precision": 1.0,
+      "recall": 0.7857142857142857,
+      "roc_auc": 0.9821428571428571,
+      "threshold": 0.4
+    }
+  },
+  "confusion_matrix": {
+    "fn": 6,
+    "fp": 0,
+    "tn": 12,
+    "tp": 22
+  },
+  "f1": 0.88,
+  "git_commit": "8fd10f6d6695f7bd83f7a5971566e6e23b6edb8f",
+  "git_dirty": false,
+  "n_eval": 40,
+  "n_train": 88,
+  "package_versions": {
+    "faster-whisper": "1.2.1",
+    "numpy": "2.5.5",
+    "piper-tts": "1.9.3",
+    "scikit-learn": "1.10.0",
+    "scipy": "1.18.1"
+  },
+  "per_tactic_recall": {
+    "authority": 0.75,
+    "payment_redirection": 0.75,
+    "secrecy": 1.0,
+    "urgency": 0.9166666666666666
+  },
+  "piper_voice": "en_US-ljspeech-medium",
+  "precision": 1.0,
+  "recall": 0.7857142857142857,
+  "roc_auc": 0.9821428571428571,
+  "split_hash": "870f9d62d4c9092ef77b463d1075cf59d61561a42ef78916fef6c65db1593ba4",
+  "timestamp_utc": "2026-12-30T21:15:43.556636+00:00",
+  "transcription_source": "faster-whisper",
+  "whisper_model": "small.en"
+}

@@ -6,6 +6,7 @@ dependencies = [
     "numpy>=1.26",
     "scipy>=1.13",
     "soundfile>=0.12",
+    "scikit-learn>=1.5",
 ]
 
 [build-system]
@@ -17,6 +18,7 @@ packages = ["src/shield_smb"]
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6"]
+asr = ["faster-whisper>=1.2.1,<2", "piper-tts>=1.9.3,<2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

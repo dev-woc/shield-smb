@@ -6,6 +6,7 @@ dependencies = [
     "numpy>=1.26",
     "scipy>=1.13",
     "soundfile>=0.12",
+    "scikit-learn>=1.4",
 ]
 
 [build-system]

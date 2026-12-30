@@ -1,0 +1,163 @@
+{
+  "asvspoof2021_la": {
+    "by_source_codec": {
+      "alaw": {
+        "eer": 0.16898527004909983,
+        "n_bonafide": 52,
+        "n_spoof": 376,
+        "threshold": -0.9844179162770672
+      },
+      "g722": {
+        "eer": 0.3046613712374582,
+        "n_bonafide": 52,
+        "n_spoof": 368,
+        "threshold": -1.314854652528851
+      },
+      "gsm": {
+        "eer": 0.2238861386138614,
+        "n_bonafide": 40,
+        "n_spoof": 404,
+        "threshold": -0.9835423225305391
+      },
+      "none": {
+        "eer": 0.22937925170068027,
+        "n_bonafide": 48,
+        "n_spoof": 392,
+        "threshold": -1.3842438900670686
+      },
+      "opus": {
+        "eer": 0.06204710144927536,
+        "n_bonafide": 16,
+        "n_spoof": 276,
+        "threshold": -0.6328618622548845
+      },
+      "pstn": {
+        "eer": 0.24821428571428572,
+        "n_bonafide": 56,
+        "n_spoof": 280,
+        "threshold": -1.0164636735659514
+      },
+      "ulaw": {
+        "eer": 0.21324404761904764,
+        "n_bonafide": 60,
+        "n_spoof": 448,
+        "threshold": -1.3018482405254872
+      }
+    },
+    "by_telephony_codec": {
+      "g711_alaw": {
+        "eer": 0.2219601677148847,
+        "n_bonafide": 81,
+        "n_spoof": 636,
+        "threshold": -1.2205653917048096
+      },
+      "g711_ulaw": {
+        "eer": 0.21960167714884696,
+        "n_bonafide": 81,
+        "n_spoof": 636,
+        "threshold": -1.3018482405254872
+      },
+      "gsm_fr": {
+        "eer": 0.23520847891917074,
+        "n_bonafide": 81,
+        "n_spoof": 636,
+        "threshold": -0.8707752343652686
+      },
+      "none": {
+        "eer": 0.20949802003261123,
+        "n_bonafide": 81,
+        "n_spoof": 636,
+        "threshold": -1.5182019850262094
+      }
+    }
+  },
+  "command": "python -m shield_smb.eval_cli --root data/way244 --out results/way244",
+  "counts": {
+    "itw_dropped_missing_label": 0,
+    "itw_total_records": 2000,
+    "la_dropped_missing_label": 0,
+    "la_test_speakers": 19,
+    "la_total_records": 8000,
+    "n_test_rows": 4868,
+    "n_train_bonafide_clips": 480,
+    "n_train_bonafide_frames": 96572,
+    "n_train_spoof_clips": 4652,
+    "n_train_spoof_frames": 776836,
+    "skipped_test_clips": [],
+    "skipped_train_bonafide_clips": [],
+    "skipped_train_spoof_clips": [],
+    "train_speakers": 41
+  },
+  "git_commit": "02ce9e2e380e906e8cc783dcc53c94e989a9f73d",
+  "hyperparameters": {
+    "max_frames_per_class": 200000,
+    "max_iter": 10,
+    "n_components_bonafide_used": 512,
+    "n_components_requested": 512,
+    "n_components_spoof_used": 512,
+    "seed": 0,
+    "test_fraction": 0.3
+  },
+  "in_the_wild": {
+    "by_telephony_codec": {
+      "g711_alaw": {
+        "eer": 0.29596524785927525,
+        "n_bonafide": 331,
+        "n_spoof": 169,
+        "threshold": -1.3250369474476287
+      },
+      "g711_ulaw": {
+        "eer": 0.27802606410554354,
+        "n_bonafide": 331,
+        "n_spoof": 169,
+        "threshold": -1.4330698510439248
+      },
+      "gsm_fr": {
+        "eer": 0.2242085128443483,
+        "n_bonafide": 331,
+        "n_spoof": 169,
+        "threshold": -1.1249222546741606
+      },
+      "none": {
+        "eer": 0.2301882407622589,
+        "n_bonafide": 331,
+        "n_spoof": 169,
+        "threshold": -1.7246331573034723
+      }
+    }
+  },
+  "manifest_sha256": {
+    "telephone/g711_alaw/asvspoof2021_la/manifest.json": "6ba9d633cfd92a686a9458aced548b848f898c4482123d8cbaf73c98d087fdac",
+    "telephone/g711_alaw/in_the_wild/manifest.json": "495149447cd1943777e50ac6f9e3243f5437866d4c32cbd600fec3528a4d9bd7",
+    "telephone/g711_ulaw/asvspoof2021_la/manifest.json": "e782ca0b37000e3215636a49a932a3e8425d30712b0a8981b02ec4c37ba82ced",
+    "telephone/g711_ulaw/in_the_wild/manifest.json": "75efdb0fdc9d359f5c6eb5abf68bdce9e3103a17e6157621b825a9aacf7c37c4",
+    "telephone/gsm_fr/asvspoof2021_la/manifest.json": "8994f55cd2a545e696918eaea4e650d72fbb38da7234e9abc059068f692d30a4",
+    "telephone/gsm_fr/in_the_wild/manifest.json": "ed7f83e2a936b2af6dad964492015ee3cd42b53c86fea0d3ab935645dd4caff9",
+    "telephone/none/asvspoof2021_la/manifest.json": "84bdfa5d078ec640a33294e82f6c6842cc505992e027a3a39cb04783e3d35e6c",
+    "telephone/none/in_the_wild/manifest.json": "299b451ad461a20e3f50313da48e84a4b180cac1b5db28fd3a2e9bf31df35450"
+  },
+  "overall": {
+    "asvspoof2021_la": {
+      "eer": 0.22838778243652458,
+      "n_bonafide": 324,
+      "n_spoof": 2544,
+      "threshold": -1.2031663943687647
+    },
+    "in_the_wild": {
+      "eer": 0.2574746598973882,
+      "n_bonafide": 1324,
+      "n_spoof": 676,
+      "threshold": -1.4221532724649677
+    }
+  },
+  "scores_csv_sha256": "e081456ee37b5b0073a903fc051d9fb77422e2be81e96f234e9cb73a978f3fdd",
+  "timestamp_utc": "2026-12-30T19:23:41.456240+00:00",
+  "versions": {
+    "libsndfile": "1.2.2",
+    "numpy": "2.5.5",
+    "python": "3.12.16",
+    "scikit-learn": "1.10.0",
+    "scipy": "1.18.1",
+    "soundfile": "0.14.0"
+  }
+}

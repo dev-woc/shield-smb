@@ -241,7 +241,22 @@ def _git_commit() -> str | None:
     return result.stdout.strip()
 
 
+def _git_dirty() -> bool | None:
+    try:
+        result = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        return None
+    return bool(result.stdout.strip())
+
+
 def cmd_eval(args: argparse.Namespace) -> int:
+    git_dirty = _git_dirty()
     rows, split = _load_or_compute_split()
     try:
         check_no_leakage(rows, split)
@@ -275,6 +290,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
         "package_versions": _package_versions(),
         "timestamp_utc": datetime.now(UTC).isoformat(),
         "git_commit": _git_commit(),
+        "git_dirty": git_dirty,
         "conditions": {
             name: {k: v for k, v in result.items() if k != "predictions"}
             for name, result in conditions.items()
@@ -363,7 +379,9 @@ def build_parser() -> argparse.ArgumentParser:
     run_all.add_argument("--out-dir", default=str(TTS_DIR))
     run_all.add_argument("--audio-dir", default=str(TTS_DIR))
     run_all.add_argument("--force", action="store_true")
-    run_all.add_argument("--condition", default=WHISPER_CONDITION)
+    run_all.add_argument(
+        "--condition", choices=[RAW_CONDITION, WHISPER_CONDITION], default=WHISPER_CONDITION
+    )
     run_all.set_defaults(func=cmd_run_all)
 
     return parser

@@ -6,6 +6,14 @@ lexicon (urgency, payment_redirection, secrecy, authority) stacked with
 word 1-2-gram TF-IDF. It lives in `shield_smb.intent`
 (`src/shield_smb/intent/`).
 
+**The lexicon is audited against train-split scripts only.** Every phrase in
+`TACTIC_LEXICON` must match, with a `\b`-bounded regex, at least one script
+text from a train-split scenario (`tests/test_intent_lexicon.py` enforces
+this). A phrase that only appears in eval-split scripts would leak eval
+signal into a feature that looks like hand-written prior knowledge; matching
+is also word-boundary-only (`re.escape(phrase)` wrapped in `\b...\b`), not
+substring, so a lexicon phrase can't match inside an unrelated longer word.
+
 **The classifier is trained and evaluated on what faster-whisper actually
 transcribes after a clip is pushed through telephone-band degradation
 (`shield_smb.telephony.degrade`), not on the original script text.** Raw
@@ -44,7 +52,7 @@ export SHIELD_SMB_PIPER_VOICE=models/piper/en_US-ljspeech-medium.onnx  # or pass
 python -m piper_tts.download_voices en_US-ljspeech-medium  # downloads to cwd; move into models/piper/
 
 # Full pipeline for one codec:
-uv run python -m shield_smb.intent run-all --codec g711_ulaw
+uv run python -m shield_smb.intent run-all --codec g711_ulaw --condition whisper  # or raw
 
 # Or step by step:
 uv run python -m shield_smb.intent synthesize

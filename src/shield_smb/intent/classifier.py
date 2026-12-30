@@ -3,10 +3,17 @@
 Features are a small hand-written lexicon of phrases for each of the four
 tactics named in the PRD (urgency, payment_redirection, secrecy, authority),
 stacked with word 1-2-gram TF-IDF, feeding a balanced logistic regression.
-The lexicon doubles as the basis for :meth:`IntentClassifier.explain`.
+The lexicon doubles as the basis for :func:`explain`.
+
+The lexicon must be built and audited from train-split scripts only
+(`scripts/intent_corpus/scripts.jsonl` rows whose scenario is "train" per
+`scripts/intent_corpus/split.json`) -- never from eval-only terms, which
+would leak eval signal into a feature that looks hand-written and innocuous.
 """
 
 from __future__ import annotations
+
+import re
 
 import numpy as np
 from sklearn.base import BaseEstimator, TransformerMixin
@@ -25,23 +32,17 @@ TACTIC_LEXICON: dict[str, tuple[str, ...]] = {
         "immediately",
         "this instant",
         "this minute",
-        "before the end of the day",
         "urgent",
     ),
     "payment_redirection": (
         "gift card",
         "gift cards",
         "new account",
-        "wire transfer",
         "wired",
-        "wire the",
-        "prepaid card",
     ),
     "secrecy": (
         "don't tell",
-        "dont tell",
         "keep this between us",
-        "keep this confidential",
         "keep it quiet",
         "don't mention",
         "don't discuss",
@@ -53,9 +54,13 @@ TACTIC_LEXICON: dict[str, tuple[str, ...]] = {
         "irs",
         "legal department",
         "social security administration",
-        "sheriff",
-        "police department",
     ),
+}
+
+_LEXICON_PATTERNS: dict[str, re.Pattern[str]] = {
+    phrase: re.compile(r"\b" + re.escape(phrase) + r"\b", re.IGNORECASE)
+    for phrases in TACTIC_LEXICON.values()
+    for phrase in phrases
 }
 
 DEFAULT_THRESHOLD = 0.5
@@ -64,11 +69,23 @@ _SCAM_LABEL = "scam"
 
 
 def _tactic_counts(text: str) -> list[float]:
-    lowered = text.lower()
     return [
-        float(sum(lowered.count(phrase) for phrase in TACTIC_LEXICON[tactic]))
+        float(
+            sum(
+                len(_LEXICON_PATTERNS[phrase].findall(text))
+                for phrase in TACTIC_LEXICON[tactic]
+            )
+        )
         for tactic in TACTIC_ORDER
     ]
+
+
+def explain(text: str) -> dict[str, list[str]]:
+    """Return the matched lexicon phrases per tactic for ``text``."""
+    return {
+        tactic: [phrase for phrase in phrases if _LEXICON_PATTERNS[phrase].search(text)]
+        for tactic, phrases in TACTIC_LEXICON.items()
+    }
 
 
 class _TacticCountFeaturizer(BaseEstimator, TransformerMixin):
@@ -148,8 +165,4 @@ class IntentClassifier:
 
     def explain(self, text: str) -> dict[str, list[str]]:
         """Return the matched lexicon phrases per tactic for ``text``."""
-        lowered = text.lower()
-        return {
-            tactic: [phrase for phrase in phrases if phrase in lowered]
-            for tactic, phrases in TACTIC_LEXICON.items()
-        }
+        return explain(text)

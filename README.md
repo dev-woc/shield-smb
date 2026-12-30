@@ -10,12 +10,14 @@ full problem statement, scope, stack, data sources, risks and milestones.
 
 ## Status
 
-Repo scaffold (uv project, pytest, ruff, CI) plus dataset ingestion and
-telephone-band degradation (M2) are in place; the baseline detector itself is
-not written yet. See [docs/data-sources.md](docs/data-sources.md) for corpus
-licences, commands and a verified real-data run. Build order and open
-questions are tracked in Linear (team WAY) and posted in the project's
-Discord channel.
+Repo scaffold (uv project, pytest, ruff, CI), dataset ingestion and
+telephone-band degradation (M2), and a baseline LFCC-GMM countermeasure with
+an EER evaluation harness (WAY-244) are in place. See
+[docs/data-sources.md](docs/data-sources.md) for corpus licences, commands,
+a verified real-data run, and the "Baseline + eval (WAY-244)" section for the
+baseline detector, how it was evaluated, and where the results live. Build
+order and open questions are tracked in Linear (team WAY) and posted in the
+project's Discord channel.
 
 ## Development
 
